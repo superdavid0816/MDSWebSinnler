@@ -1,0 +1,150 @@
+<!doctype html>
+<!-- 2026-12-07 第290筆：LINE綁定頁（LIFF Endpoint URL＝https://sinnler.com/linebind/）。
+     獨立的靜態頁，不經過Angular：避免路由改掉網址上的 liff.state，開啟也快。
+     客人不用打字、不用傳訊息：LINE給身分憑證→後端向LINE驗證後綁定。
+     不呼叫 liff.login()（在一般瀏覽器會跳出要輸入LINE帳號密碼的頁面）。 -->
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>芯樂生活通知</title>
+  <style>
+    body { margin: 0; padding: 24px 18px; background: #fff; color: #111; font-family: -apple-system, "PingFang TC", "Noto Sans TC", sans-serif; text-align: center; }
+    .brand { font-size: 20px; color: #a3213a; font-weight: bold; margin: 0 0 20px; }
+    h1 { font-size: 24px; line-height: 1.6; margin: 0 0 14px; }
+    p { font-size: 19px; line-height: 1.7; margin: 0 0 16px; }
+    .small { font-size: 17px; color: #555; }
+    .btn { display: block; box-sizing: border-box; width: 100%; max-width: 420px; margin: 0 auto 14px; padding: 16px 10px; font-size: 21px; font-weight: bold; font-family: inherit; border-radius: 10px; border: 2px solid #06c755; background: #06c755; color: #fff; text-decoration: none; }
+    .btn.second { background: #fff; color: #067a37; }
+    .btn.gray { background: #fff; border-color: #888; color: #333; }
+  </style>
+</head>
+<body>
+  <p class="brand">芯樂生活</p>
+  <div id="box"><p>處理中，請稍候…</p></div>
+  <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+  <script>
+  (function () {
+    var API = 'https://mdswebapi-608096754844.us-east1.run.app';
+    var LIFF_ID = '2012678343-7pUcczll';
+    var EMAIL_NOTE = '沒有完成也沒關係，我們仍會寄 Email 通知您。';
+    var q, idToken, state = '', busy = false, waiting = false, timer = 0, polls = 0;
+    var box = document.getElementById('box');
+
+    function el(tag, text, cls) { var e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; box.appendChild(e); return e; }
+    function link(text, url, cls) { var a = el('a', text, 'btn ' + (cls || '')); a.href = url; return a; }
+    function button(text, fn, cls) { var b = el('button', text, 'btn ' + (cls || '')); b.type = 'button'; b.onclick = fn; return b; }
+    function clear() { box.textContent = ''; }
+    function backUrl() {
+      var slug = q && q.get('slug'), c = q && q.get('c');
+      return location.origin + (slug ? '/520/' + encodeURIComponent(slug) + (c ? '?c=' + encodeURIComponent(c) : '') : '/');
+    }
+    //在LINE裡打開的：關掉這一頁就回到原本畫面；其他情況：給回報名頁的連結
+    function leave(cls) {
+      if (window.liff && liff.isInClient()) button('關閉這一頁', function () { liff.closeWindow(); }, cls);
+      else link('回到報名頁', backUrl(), cls);
+    }
+    function fail(msg) {
+      clear(); state = 'fail';
+      el('h1', msg);
+      el('p', EMAIL_NOTE, 'small');
+      leave('gray');
+    }
+    //沒有在LINE App裡打開（手機沒有跳到LINE）：讓客人再按一次，不帶去登入頁
+    function notInLine() {
+      clear(); state = 'notline';
+      el('h1', '請用手機的 LINE 開啟');
+      link('用 LINE 開啟', 'https://liff.line.me/' + LIFF_ID + location.search);
+      el('p', EMAIL_NOTE, 'small');
+      link('回到報名頁', backUrl(), 'gray');
+    }
+
+    function done(r) {
+      var group = q.get('m') === 'group';
+      var isFriend = r.friend === true;
+      //還沒加好友：每3秒查一次（最多2分鐘）。有些手機從加好友畫面回來不會通知網頁
+      var same = waiting && !isFriend;
+      waiting = !isFriend;
+      if (waiting && !timer) { polls = 0; timer = setInterval(function () { if (!waiting || ++polls > 40) { clearInterval(timer); timer = 0; return; } if (document.visibilityState === 'visible') bind(false, true); }, 3000); }
+      if (same) return; //畫面沒有變化就不重畫
+      clear();
+      if (group && r.inviteUrl && /^https:\/\//.test(r.inviteUrl)) {
+        state = 'group';
+        el('h1', '請加入「' + r.title + '」LINE 群組');
+        link('加入課程群組', r.inviteUrl);
+        if (!isFriend) { el('p', '也請您加入芯樂生活官方帳號好友', 'small'); link('加入芯樂生活好友', r.addFriendUrl, 'second'); }
+        leave('gray');
+      } else if (isFriend) {
+        state = 'done';
+        el('h1', '✓ 完成了');
+        el('p', '之後我們用 Line 通知您。');
+        leave('');
+      } else {
+        state = 'addfriend';
+        el('h1', '請您加入芯樂生活官方帳號好友，之後我們用Line通知您');
+        link('加入好友', r.addFriendUrl);
+        el('p', '加好友後回到這一頁就完成了。', 'small');
+        leave('gray');
+      }
+    }
+
+    //silent＝背景檢查：失敗不改畫面
+    function bind(rebind, silent) {
+      if (busy) return;
+      busy = true;
+      fetch(API + '/api/Line/liffBind', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken: idToken, slug: q.get('slug'), c: q.get('c'), m: q.get('m'), rebind: rebind || q.get('r') === '1' })
+      }).then(function (res) { if (!res.ok) throw new Error('http ' + res.status); return res.json(); })
+        .then(function (r) {
+          busy = false;
+          if (r.ok) return done(r);
+          if (silent) return;
+          if (r.code === 'other') {
+            clear(); state = 'other';
+            el('h1', r.msg);
+            button('改用現在這個 LINE 帳號', function () { bind(true); });
+            leave('gray');
+            return;
+          }
+          //身分憑證過期：登出，下次打開會重新取得
+          if (r.code === 'expired') { try { if (!liff.isInClient()) liff.logout(); } catch (e) { } }
+          fail(r.msg || '設定沒有成功，請稍後再試。');
+        })
+        .catch(function () {
+          busy = false;
+          if (silent) return;
+          clear(); state = 'neterr';
+          el('h1', '連線不穩，請再試一次');
+          button('再試一次', function () { clear(); el('p', '處理中，請稍候…'); bind(rebind); });
+          el('p', EMAIL_NOTE, 'small');
+          leave('gray');
+        });
+    }
+
+    //加好友畫面回來：馬上查一次好友狀態
+    function recheck() { if (waiting && document.visibilityState === 'visible') bind(false, true); }
+    document.addEventListener('visibilitychange', recheck);
+    window.addEventListener('focus', recheck);
+    window.addEventListener('pageshow', recheck);
+
+    if (!window.liff) { q = new URLSearchParams(location.search); return fail('無法連到 LINE，請檢查網路後再試一次。'); }
+    liff.init({ liffId: LIFF_ID }).then(function () {
+      q = new URLSearchParams(location.search);
+      if (!q.get('slug')) {
+        if (q.get('liff.state')) return; //LINE還在轉到帶參數的網址
+        return fail('請回到課程報名頁，按按鈕開啟這一頁。');
+      }
+      if (!liff.isLoggedIn()) return notInLine();
+      idToken = liff.getIDToken();
+      if (!idToken) return fail('沒有取得您的LINE資料，請關掉這一頁，回到報名頁再按一次按鈕。');
+      bind(false);
+    }).catch(function () {
+      q = new URLSearchParams(location.search);
+      fail('LINE 沒有開啟成功，請回到報名頁再按一次按鈕。');
+    });
+  })();
+  </script>
+</body>
+</html>
