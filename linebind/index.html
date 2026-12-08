@@ -114,6 +114,8 @@
             leave('gray');
             return;
           }
+          //2026-12-08第392筆：退出過群組的客人只顯示「報名已完成」
+          if (r.code === 'completed') { clear(); state = 'completed'; el('h1', r.msg); leave('gray'); return; }
           //身分憑證過期：登出，下次打開會重新取得
           if (r.code === 'expired') { try { if (!liff.isInClient()) liff.logout(); } catch (e) { } }
           fail(r.msg || '設定沒有成功，請稍後再試。');
