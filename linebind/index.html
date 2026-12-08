@@ -72,8 +72,14 @@
       if (group && r.inviteUrl && /^https:\/\//.test(r.inviteUrl)) {
         state = 'group';
         el('h1', '請加入「' + r.title + '」LINE 群組');
-        link('加入課程群組', r.inviteUrl);
-        if (!isFriend) { el('p', '也請您加入芯樂生活官方帳號好友', 'small'); link('加入芯樂生活好友', r.addFriendUrl, 'second'); }
+        if (isFriend) link('加入課程群組', r.inviteUrl);
+        else {
+          //2026-12-08：還不是好友時，加好友排在入群前面（客人進了群組常常就不會回來加好友）
+          el('p', '請依序按下面兩個按鈕', 'small');
+          link('1. 加入芯樂生活好友', r.addFriendUrl);
+          el('p', '加好友後回到這一頁，再按第 2 個按鈕。', 'small');
+          link('2. 加入課程群組', r.inviteUrl, 'second');
+        }
         leave('gray');
       } else if (isFriend) {
         state = 'done';
