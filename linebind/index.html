@@ -69,8 +69,19 @@
       if (waiting && !timer) { polls = 0; timer = setInterval(function () { if (!waiting || ++polls > 40) { clearInterval(timer); timer = 0; return; } if (document.visibilityState === 'visible') bind(false, true); }, 3000); }
       if (same) return; //畫面沒有變化就不重畫
       clear();
-      //2026-12-19第412筆：不再出現「加入課程群組」按鈕（群組邀請之後由官方帳號發送），只做加好友＋連動
-      if (isFriend) {
+      //2026-12-19第413筆：後端只在開課前7天起給 inviteUrl；還沒開放時只做加好友＋連動
+      if (group && r.inviteUrl && /^https:\/\//.test(r.inviteUrl)) {
+        state = 'group';
+        el('h1', '請加入「' + r.title + '」LINE 群組');
+        if (isFriend) link('加入課程群組', r.inviteUrl);
+        else {
+          el('p', '請依序按下面兩個按鈕', 'small');
+          link('1. 加芯樂生活好友', r.addFriendUrl);
+          el('p', '加好友後回到這一頁，再按第 2 個按鈕。', 'small');
+          link('2. 加入課程群組', r.inviteUrl, 'second');
+        }
+        leave('gray');
+      } else if (isFriend) {
         state = 'done';
         el('h1', '✓ 完成了');
         el('p', '之後我們用 Line 通知您。');
